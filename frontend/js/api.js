@@ -36,6 +36,34 @@ async function llamarApi(ruta, opciones = {}) {
   return datos;
 }
 
+// Descarga el Excel con las citas del usuario (la respuesta es un archivo, no JSON).
+async function descargarExcelCitas() {
+  const token = Sesion.obtenerToken();
+  let respuesta;
+  try {
+    respuesta = await fetch(`${URL_BASE}/api/citas/exportar`, { headers: { Authorization: `Bearer ${token}` } });
+  } catch (error) {
+    throw new Error('No hay conexión con el sistema. Verifica que los cinco servicios estén ejecutándose.');
+  }
+  if (respuesta.status === 401) {
+    Sesion.cerrarSesion();
+    window.dispatchEvent(new CustomEvent('eps-sesion-expirada'));
+  }
+  if (!respuesta.ok) {
+    const datos = await respuesta.json().catch(() => ({}));
+    throw new Error(datos.error || `No fue posible exportar (${respuesta.status}).`);
+  }
+  const archivo = await respuesta.blob();
+  const enlaceTemporal = URL.createObjectURL(archivo);
+  const enlace = document.createElement('a');
+  enlace.href = enlaceTemporal;
+  enlace.download = `mis-citas-${fechaLocal()}.xlsx`;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  setTimeout(() => URL.revokeObjectURL(enlaceTemporal), 1000);
+}
+
 const Api = {
   registrar: (email, password) =>
     llamarApi('/api/auth/registro', { method: 'POST', body: JSON.stringify({ email, password }) }),
@@ -47,6 +75,11 @@ const Api = {
   agendarCita: (medicoId, fecha, hora) =>
     llamarApi('/api/citas/agendar', { method: 'POST', body: JSON.stringify({ medicoId, fecha, hora }) }),
   listarMisCitas: () => llamarApi('/api/citas/mis-citas'),
+  cancelarCita: (id) =>
+    llamarApi(`/api/citas/${encodeURIComponent(id)}/cancelar`, { method: 'PUT' }),
+  reprogramarCita: (id, fecha, hora) =>
+    llamarApi(`/api/citas/${encodeURIComponent(id)}/reprogramar`, { method: 'PUT', body: JSON.stringify({ fecha, hora }) }),
+  exportarCitasExcel: descargarExcelCitas,
   obtenerPerfil: () => llamarApi('/api/afiliados/perfil'),
   guardarPerfil: (perfil) =>
     llamarApi('/api/afiliados/perfil', { method: 'POST', body: JSON.stringify(perfil) }),
