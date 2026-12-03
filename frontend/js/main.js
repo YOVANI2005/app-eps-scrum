@@ -223,14 +223,28 @@ async function consultarHorariosSilencioso() {
   }
 }
 
-function renderCitas(citas) {
+function citaYaPaso(cita) {
+  return new Date(`${cita.fecha}T${cita.hora}:00`) <= new Date();
+}
+function citaEsProxima(cita) {
+  return cita.estado === 'confirmada' && !citaYaPaso(cita);
+}
+function renderCitas(citas, conAcciones = false) {
   if (!citas.length) return '<li class="empty-state"><span class="empty-state__icon">▦</span><strong>Aún no tienes citas</strong><span>Cuando agendes una cita, aparecerá aquí.</span></li>';
-  return citas.map((c) => `<li class="appointment">
+  return citas.map((c) => {
+    const proxima = citaEsProxima(c);
+    const estado = c.estado === 'cancelada' ? 'cancelada' : (proxima ? (c.estado || 'confirmada') : 'pasada');
+    const acciones = conAcciones && proxima
+      ? `<span class="appointment__actions"><button type="button" class="button button--outline button--small" data-accion="reprogramar" data-id="${escapeHtml(c.id)}">Reprogramar</button><button type="button" class="button button--danger button--small" data-accion="cancelar" data-id="${escapeHtml(c.id)}">Cancelar</button></span>`
+      : '';
+    return `<li class="appointment${proxima ? '' : ' appointment--inactiva'}">
     <span class="appointment__icon">＋</span>
     <span class="appointment__main"><strong>${escapeHtml(c.medico)}</strong><small>${escapeHtml(c.especialidad)}</small></span>
     <span class="appointment__date"><strong>${escapeHtml(fechaLegible(c.fecha))}</strong><small>${escapeHtml(c.hora)}</small></span>
-    <span class="appointment__status">${escapeHtml(c.estado || 'confirmada')}</span>
-  </li>`).join('');
+    <span class="appointment__status appointment__status--${escapeHtml(estado)}">${escapeHtml(estado)}</span>
+    ${acciones}
+  </li>`;
+  }).join('');
 }
 async function cargarMisCitas() {
   if (!Sesion.haySesion()) return;
@@ -239,11 +253,12 @@ async function cargarMisCitas() {
   try {
     const respuesta = await Api.listarMisCitas();
     citasActuales = Array.isArray(respuesta.citas) ? respuesta.citas : [];
-    listaMisCitas.innerHTML = renderCitas(citasActuales);
-    $('#resumen-citas').textContent = String(citasActuales.length);
-    $('#resumen-lista-citas').innerHTML = citasActuales.length
-      ? renderCitas(citasActuales.slice(0, 3))
-      : '<li class="empty-state">No tienes citas registradas todavía.</li>';
+    const proximas = citasActuales.filter(citaEsProxima);
+    listaMisCitas.innerHTML = renderCitas(citasActuales, true);
+    $('#resumen-citas').textContent = String(proximas.length);
+    $('#resumen-lista-citas').innerHTML = proximas.length
+      ? renderCitas(proximas.slice(0, 3))
+      : '<li class="empty-state">No tienes citas próximas.</li>';
   } catch (error) {
     listaMisCitas.innerHTML = '<li class="empty-state empty-state--error"><strong>No pudimos cargar tus citas</strong><span>Comprueba la conexión e inténtalo de nuevo.</span></li>';
     $('#resumen-lista-citas').innerHTML = '<li class="empty-state empty-state--error">No fue posible consultar tus citas.</li>';
@@ -252,6 +267,115 @@ async function cargarMisCitas() {
   }
 }
 $('#btn-recargar-citas').addEventListener('click', cargarMisCitas);
+// ---------- Cancelar, reprogramar y exportar ----------
+const dialogoReprogramar = $('#dialogo-reprogramar');
+const reprogramarFecha = $('#reprogramar-fecha');
+const reprogramarRejilla = $('#reprogramar-rejilla');
+const mensajeReprogramarDisp = $('#mensaje-reprogramar-disp');
+const mensajeReprogramar = $('#mensaje-reprogramar');
+const btnReprogramarConfirmar = $('#btn-reprogramar-confirmar');
+let citaEnReprogramacion = null;
+let horaNueva = null;
+
+listaMisCitas.addEventListener('click', async (evento) => {
+  const boton = evento.target.closest('[data-accion]');
+  if (!boton) return;
+  const cita = citasActuales.find((c) => String(c.id) === boton.dataset.id);
+  if (!cita) return;
+  if (boton.dataset.accion === 'cancelar') await cancelarCitaSeleccionada(cita, boton);
+  if (boton.dataset.accion === 'reprogramar') abrirReprogramar(cita);
+});
+
+async function cancelarCitaSeleccionada(cita, boton) {
+  const detalle = `${cita.medico} el ${fechaLegible(cita.fecha)} a las ${cita.hora}`;
+  if (!window.confirm(`¿Seguro que quieres cancelar tu cita con ${detalle}?`)) return;
+  boton.disabled = true;
+  try {
+    const respuesta = await Api.cancelarCita(cita.id);
+    await cargarMisCitas();
+    setMensaje(mensajeMisCitas, respuesta.mensaje || 'Tu cita fue cancelada.', 'success');
+  } catch (error) {
+    boton.disabled = false;
+    setMensaje(mensajeMisCitas, error.message, 'error');
+  }
+}
+
+function limpiarReprogramar() {
+  reprogramarRejilla.innerHTML = '';
+  horaNueva = null;
+  btnReprogramarConfirmar.disabled = true;
+  setMensaje(mensajeReprogramarDisp);
+  setMensaje(mensajeReprogramar);
+}
+function abrirReprogramar(cita) {
+  citaEnReprogramacion = cita;
+  limpiarReprogramar();
+  $('#texto-cita-actual').textContent = `${cita.medico} (${cita.especialidad}) · Cita actual: ${fechaLegible(cita.fecha)} a las ${cita.hora}`;
+  reprogramarFecha.min = fechaLocal();
+  reprogramarFecha.value = cita.fecha < fechaLocal() ? fechaLocal() : cita.fecha;
+  dialogoReprogramar.showModal();
+}
+reprogramarFecha.addEventListener('change', limpiarReprogramar);
+$('#btn-reprogramar-cerrar').addEventListener('click', () => dialogoReprogramar.close());
+
+$('#btn-reprogramar-consultar').addEventListener('click', async () => {
+  limpiarReprogramar();
+  if (!citaEnReprogramacion || !reprogramarFecha.value) {
+    return setMensaje(mensajeReprogramarDisp, 'Selecciona la nueva fecha.', 'error');
+  }
+  if (reprogramarFecha.value < fechaLocal()) {
+    return setMensaje(mensajeReprogramarDisp, 'Selecciona hoy o una fecha futura.', 'error');
+  }
+  try {
+    const respuesta = await Api.consultarDisponibilidad(citaEnReprogramacion.medicoId, reprogramarFecha.value);
+    const horarios = (respuesta.horariosDisponibles || []).filter((h) =>
+      !(reprogramarFecha.value === citaEnReprogramacion.fecha && h === citaEnReprogramacion.hora));
+    if (!horarios.length) return setMensaje(mensajeReprogramarDisp, 'No hay horarios disponibles ese día. Prueba con otra fecha.');
+    reprogramarRejilla.innerHTML = horarios.map((hora) =>
+      `<button type="button" class="time-slot" data-hora="${escapeHtml(hora)}"><span>${escapeHtml(hora)}</span><small>Disponible</small></button>`
+    ).join('');
+    setMensaje(mensajeReprogramarDisp, `${horarios.length} horarios disponibles para el ${fechaLegible(reprogramarFecha.value)}.`, 'success');
+  } catch (error) {
+    setMensaje(mensajeReprogramarDisp, error.message, 'error');
+  }
+});
+reprogramarRejilla.addEventListener('click', (evento) => {
+  const slot = evento.target.closest('.time-slot');
+  if (!slot) return;
+  reprogramarRejilla.querySelectorAll('.time-slot').forEach((el) => el.classList.remove('is-selected'));
+  slot.classList.add('is-selected');
+  horaNueva = slot.dataset.hora;
+  btnReprogramarConfirmar.disabled = false;
+  setMensaje(mensajeReprogramar, `Nuevo horario: ${fechaLegible(reprogramarFecha.value)} a las ${horaNueva}`);
+});
+btnReprogramarConfirmar.addEventListener('click', async () => {
+  if (!citaEnReprogramacion || !horaNueva) return;
+  btnReprogramarConfirmar.disabled = true;
+  try {
+    const respuesta = await Api.reprogramarCita(citaEnReprogramacion.id, reprogramarFecha.value, horaNueva);
+    dialogoReprogramar.close();
+    await cargarMisCitas();
+    setMensaje(mensajeMisCitas, respuesta.mensaje || 'Cita reprogramada.', 'success');
+  } catch (error) {
+    btnReprogramarConfirmar.disabled = false;
+    setMensaje(mensajeReprogramar, error.message, 'error');
+  }
+});
+
+$('#btn-exportar-citas').addEventListener('click', async (evento) => {
+  const boton = evento.currentTarget;
+  boton.disabled = true;
+  setMensaje(mensajeMisCitas, 'Generando tu archivo de Excel…');
+  try {
+    await Api.exportarCitasExcel();
+    setMensaje(mensajeMisCitas, 'Listo, se descargó el Excel con tus citas.', 'success');
+  } catch (error) {
+    setMensaje(mensajeMisCitas, error.message, 'error');
+  } finally {
+    boton.disabled = false;
+  }
+});
+
 $$('[data-vista]').forEach((boton) => boton.addEventListener('click', () => activarVista(boton.dataset.vista)));
 $$('[data-ir]').forEach((boton) => boton.addEventListener('click', () => activarVista(boton.dataset.ir)));
 

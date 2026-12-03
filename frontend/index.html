@@ -73,7 +73,7 @@
         <div class="section-heading"><div><span class="eyebrow">TU ESPACIO DE SALUD</span><h2>Resumen general</h2></div><span class="status-pill"><i></i> Portal disponible</span></div>
         <div class="summary-grid">
           <article class="summary-card summary-card--green"><span class="summary-card__icon">◎</span><div><p>Estado de afiliación</p><h3 id="resumen-estado">Por completar</h3><small id="resumen-tipo">Completa tu perfil para consultar tus datos.</small></div></article>
-          <article class="summary-card"><span class="summary-card__icon summary-card__icon--blue">▦</span><div><p>Mis citas</p><h3 id="resumen-citas">—</h3><small>Citas registradas en tu cuenta</small></div></article>
+          <article class="summary-card"><span class="summary-card__icon summary-card__icon--blue">▦</span><div><p>Mis citas</p><h3 id="resumen-citas">—</h3><small>Citas próximas confirmadas</small></div></article>
           <article class="summary-card"><span class="summary-card__icon summary-card__icon--gold">✓</span><div><p>Datos personales</p><h3 id="resumen-perfil">Pendientes</h3><small>Información para tu atención</small></div></article>
         </div>
         <div class="content-grid">
@@ -118,11 +118,28 @@
       </section>
 
       <section class="view" data-seccion="citas" hidden>
-        <div class="section-heading"><div><span class="eyebrow">TU AGENDA PERSONAL</span><h2>Mis citas</h2><p>Consulta las citas asociadas a tu cuenta.</p></div><button class="button button--outline" id="btn-recargar-citas">↻ Actualizar</button></div>
+        <div class="section-heading"><div><span class="eyebrow">TU AGENDA PERSONAL</span><h2>Mis citas</h2><p>Consulta las citas asociadas a tu cuenta.</p></div><div class="heading-actions"><button class="button button--outline" id="btn-exportar-citas">⇩ Exportar a Excel</button><button class="button button--outline" id="btn-recargar-citas">↻ Actualizar</button></div></div>
         <div class="panel"><div class="panel__heading"><div><h2>Citas registradas</h2><p>La información se consulta desde el servicio de citas.</p></div></div><ul id="lista-mis-citas" class="appointment-list"><li class="empty-state">Cargando tus citas…</li></ul><p class="message" id="mensaje-mis-citas" role="status"></p></div>
       </section>
     </section>
   </main>
+
+
+  <dialog id="dialogo-reprogramar" class="dialog" aria-labelledby="titulo-reprogramar">
+    <h2 id="titulo-reprogramar">Reprogramar cita</h2>
+    <p id="texto-cita-actual" class="dialog__subtitle"></p>
+    <div class="dialog__controls">
+      <label class="field"><span>Nueva fecha</span><input type="date" id="reprogramar-fecha" required /></label>
+      <button type="button" id="btn-reprogramar-consultar" class="button button--primary">Consultar horarios</button>
+    </div>
+    <p class="message" id="mensaje-reprogramar-disp" role="status"></p>
+    <div id="reprogramar-rejilla" class="time-grid"></div>
+    <p class="message" id="mensaje-reprogramar" role="status"></p>
+    <div class="dialog__actions">
+      <button type="button" id="btn-reprogramar-cerrar" class="button button--outline">Cerrar</button>
+      <button type="button" id="btn-reprogramar-confirmar" class="button button--primary" disabled>Confirmar nuevo horario</button>
+    </div>
+  </dialog>
 
   <footer class="footer"><span class="footer__brand">✚ VidaEPS</span><span>Portal de atención al afiliado · Proyecto académico</span></footer>
   <script src="js/api.js"></script>
